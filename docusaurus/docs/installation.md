@@ -16,8 +16,9 @@ On the node the role is applied to:
   the JWT signing key at `/etc/slurm/jwt_hs256.key`.
 - The user slurmctld runs as (`slurm` unless you set `vantage_agents_slurm_user`).
 - Outbound HTTPS to the artifact CDN, the Keycloak realm, vref-api and the Vantage API.
-- A Slurm that lets the `vrefagent` user see every user's jobs: no `PrivateData=jobs` in
-  `slurm.conf`, and either none in `slurmdbd.conf` or `vrefagent` as an accounting operator.
+- A Slurm whose `slurm` user (`vantage_agents_slurm_user`, the user slurmctld runs as) sees every
+  user's jobs, which it does unless that variable names another user. vref-agent reads jobs as
+  that user.
 
 From Vantage:
 

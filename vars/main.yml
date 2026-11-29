@@ -18,9 +18,13 @@ vantage_agents_reconciler_identity_helper: "/opt/vantage/bin/slurm-accounts-reco
 vantage_agents_reconciler_dir: "/etc/vantage/slurm-accounts-reconciler"
 vantage_agents_reconciler_key_copy: "/etc/vantage/slurm-accounts-reconciler/jwt_hs256.key"
 vantage_agents_vref_dir: "/etc/vantage/vref-agent"
-vantage_agents_vref_token_file: "/etc/vantage/vref-agent/slurm.token"
-vantage_agents_vref_slurm_identity: "vrefagent"
-vantage_agents_vref_token_script: "/usr/local/sbin/vref-agent-slurm-token"
+vantage_agents_vref_key_copy: "/etc/vantage/vref-agent/jwt_hs256.key"
+# What the Slurm token timer of earlier releases installed. The role removes it.
+vantage_agents_vref_retired_files:
+  - /etc/systemd/system/vref-agent-slurm-token.timer
+  - /etc/systemd/system/vref-agent-slurm-token.service
+  - /usr/local/sbin/vref-agent-slurm-token
+  - /etc/vantage/vref-agent/slurm.token
 vantage_agents_ldap_base_dn: "dc=vantagecompute,dc=ai"
 vantage_agents_presence_dir: "/etc/vantage/cluster-presence-agent"
 vantage_agents_presence_interval_seconds: 60

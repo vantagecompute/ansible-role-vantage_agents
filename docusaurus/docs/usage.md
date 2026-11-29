@@ -79,7 +79,7 @@ A second run with the same inputs changes nothing. It is safe to apply the role 
 
 | Tag | Component |
 |---|---|
-| `vref_agent` | `vref-agent`, its `vrefagent` Slurm user and its token timer |
+| `vref_agent` | `vref-agent` and its copy of the Slurm JWT signing key |
 | `presence_agent` | `cluster-presence-agent` |
 
 ```bash
@@ -95,7 +95,7 @@ On the node:
 
 ```bash
 systemctl status slurm-accounts-reconciler
-systemctl list-timers vref-agent.timer cluster-presence-agent.timer vref-agent-slurm-token.timer
+systemctl list-timers vref-agent.timer cluster-presence-agent.timer
 cat /etc/vantage/artifacts.lock
 ```
 

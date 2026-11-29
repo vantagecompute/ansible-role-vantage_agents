@@ -31,8 +31,6 @@ The role stops before changing anything when one of these is empty.
 | `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd |
 | `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. It must exist |
 | `vantage_agents_vref_container_engine` | empty | `pyxis` or `apptainer`. Leave it empty when the cluster runs neither |
-| `vantage_agents_slurm_token_lifespan` | `604800` | How many seconds a vref-agent Slurm token lives (7 days by default) |
-| `vantage_agents_slurm_token_refresh` | `daily` | When the token is re-minted, as a systemd `OnCalendar` value such as `daily` or `*-*-* 03:00:00` |
 
 Keep the lifespan longer than the time between two refreshes, or the agent is left with an expired
 token.
@@ -51,8 +49,7 @@ to look on a node.
 | Slurm JWT signing key the role expects | `/etc/slurm/jwt_hs256.key` |
 | Reconciler settings | `/etc/vantage/slurm-accounts-reconciler/env` |
 | vref-agent settings | `/etc/vantage/vref-agent/env` |
-| vref-agent Slurm token | `/etc/vantage/vref-agent/slurm.token` |
-| vref-agent Slurm user | `vrefagent` |
+| vref-agent's copy of the signing key | `/etc/vantage/vref-agent/jwt_hs256.key` |
 | Presence agent settings | `/etc/vantage/cluster-presence-agent/env` |
 | Presence report interval | 60 seconds |
 | LDAP base DN | `dc=vantagecompute,dc=ai` |

@@ -28,7 +28,7 @@ It does not install Slurm, MariaDB, InfluxDB or SSSD. The node must already run 
 - Ansible 2.16 or newer on the control machine, and `become: true` on the play.
 - A Vantage cluster and its Keycloak client credentials. The client ID is the cluster ID.
 - Outbound HTTPS from the node to the artifact CDN, the Keycloak realm and vref-api.
-- A Slurm that lets the `vrefagent` user see every user's jobs: no `PrivateData=jobs` in `slurm.conf`, and either none in `slurmdbd.conf` or `vrefagent` as an accounting operator.
+- A Slurm whose `slurm` user (`vantage_agents_slurm_user`, the user slurmctld runs as) sees every user's jobs, which it does unless that variable names another user. vref-agent reads jobs as that user.
 
 ## Terms
 
@@ -70,8 +70,6 @@ Optional:
 | `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd. |
 | `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. |
 | `vantage_agents_vref_container_engine` | empty | `pyxis` or `apptainer`; leave empty when the cluster runs neither. |
-| `vantage_agents_slurm_token_lifespan` | `604800` | Seconds a vref-agent Slurm token lives. |
-| `vantage_agents_slurm_token_refresh` | `daily` | A systemd `OnCalendar` value for re-minting it. |
 
 ## Example
 
@@ -101,7 +99,7 @@ The role records what it installed, one line per binary (name, requested version
 
 The checksum comes from the same CDN as the binary, so it catches a damaged download, not a compromised CDN. Tasks that handle secrets use `no_log`.
 
-For vref-agent the role also creates a `vrefagent` system user and mints a Slurm token for it with `scontrol token`, then refreshes it on a systemd timer, because the agent reads that token on every call and never mints one itself. The slurmctld wake-up hook is not wired: that means editing `slurm.conf`, which belongs to whoever owns your Slurm configuration. The vref repository's agent runbook (`docusaurus/docs/runbooks/agent-systemd-setup.md`) explains how to wire it.
+vref-agent reads Slurm the way the reconciler does: the role gives it its own copy of the Slurm JWT signing key, and it signs its own short-lived tokens for the Slurm user, so nothing mints or refreshes a token for it. That needs a vref-agent release that reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`; the role checks the downloaded build and stops with a clear message on an older one. A host installed by an earlier release of this role has its `vref-agent-slurm-token` timer, script and token file removed. The slurmctld wake-up hook is not wired: that means editing `slurm.conf`, which belongs to whoever owns your Slurm configuration. The vref repository's agent runbook (`docusaurus/docs/runbooks/agent-systemd-setup.md`) explains how to wire it.
 
 ## Leaving a component out
 

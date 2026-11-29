@@ -79,13 +79,16 @@ Besides the common steps, the role:
   saying which version to set.
 - Runs `systemd-setup --slurm-user <slurm user>`, so the hook directory is writable by the group
   of the user slurmctld runs as.
-- Creates a system user named `vrefagent`. This is the Slurm identity the agent reads jobs as.
-- Installs `/usr/local/sbin/vref-agent-slurm-token`, which mints a Slurm token for `vrefagent`
-  with `scontrol token` and replaces `/etc/vantage/vref-agent/slurm.token` in one step, so the
-  agent never reads a half-written file.
-- Mints the first token, then enables `vref-agent-slurm-token.timer` to mint a new one on the
-  schedule in `vantage_agents_slurm_token_refresh`. The agent reads the token file on every call
-  and never mints a token itself.
+- Checks that the downloaded build reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`, and stops with a
+  message naming the version when it does not. An older build can only read a token something
+  else minted, and the role no longer mints one.
+- Copies the Slurm JWT signing key to `/etc/vantage/vref-agent/jwt_hs256.key`, readable by root
+  and the `vref-agent` group (`0640`). The agent signs its own Slurm tokens with it, for the user
+  in `vantage_agents_slurm_user`, exactly as the reconciler does. A token lives five minutes and
+  the key is read on every call, so there is nothing to refresh.
+- Removes what earlier releases of the role installed to mint a token for the agent: the
+  `vref-agent-slurm-token` timer, service and script, and `/etc/vantage/vref-agent/slurm.token`.
+  The `vrefagent` user those releases created is left in place.
 
 ### The slurmctld hook
 
@@ -114,7 +117,5 @@ Vantage API at `vantage_agents_api_base_url`. The role writes its settings and e
 | `/etc/vantage/slurm-accounts-reconciler/jwt_hs256.key` | `0640` | The reconciler's copy of the Slurm JWT signing key |
 | `/etc/systemd/system/slurm-accounts-reconciler.service.d/10-vantage-agents.conf` | `0644` | The start-order drop-in |
 | `/etc/vantage/vref-agent/env` | `0600` | vref-agent settings, including the client secret |
-| `/etc/vantage/vref-agent/slurm.token` | `0640` | The Slurm token vref-agent reads with |
-| `/usr/local/sbin/vref-agent-slurm-token` | `0750` | The token refresh script |
-| `/etc/systemd/system/vref-agent-slurm-token.service` and `.timer` | `0644` | The token refresh units |
+| `/etc/vantage/vref-agent/jwt_hs256.key` | `0640` | vref-agent's copy of the Slurm JWT signing key |
 | `/etc/vantage/cluster-presence-agent/env` | `0600` | Presence agent settings, including the client secret |

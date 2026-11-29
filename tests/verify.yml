@@ -12,7 +12,7 @@
         - {path: /etc/vantage/vref-agent/env, mode: "0600", owner: root}
         - {path: /etc/vantage/cluster-presence-agent/env, mode: "0600", owner: root}
         - {path: /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key, mode: "0640", owner: root}
-        - {path: /etc/vantage/vref-agent/slurm.token, mode: "0640", owner: root}
+        - {path: /etc/vantage/vref-agent/jwt_hs256.key, mode: "0640", owner: root}
       register: files
       loop_control:
         label: "{{ item.path }}"
@@ -40,6 +40,40 @@
         # The test secret is: a "quoted" \ secret
         expected_line: 'VREF_AGENT_CLIENT_SECRET="a \"quoted\" \\ secret"'
       no_log: true
+
+    - name: Check vref-agent signs its own Slurm tokens and is handed none
+      ansible.builtin.assert:
+        that:
+          - (vref_env.content | b64decode) is search('(?m)^VREF_AGENT_SLURM_TOKEN_KEY_FILE="/etc/vantage/vref-agent/jwt_hs256.key"$')
+          - (vref_env.content | b64decode) is search('(?m)^VREF_AGENT_SLURM_USER="slurm"$')
+          - (vref_env.content | b64decode) is not search('VREF_AGENT_SLURM_TOKEN_FILE')
+      no_log: true
+
+    - name: Look at the key copy's group
+      ansible.builtin.stat:
+        path: /etc/vantage/vref-agent/jwt_hs256.key
+      register: vref_key
+
+    - name: Check only vref-agent's group reads the key copy
+      ansible.builtin.assert:
+        that: vref_key.stat.gr_name == 'vref-agent'
+
+    - name: Look for what the retired Slurm token timer left
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/systemd/system/vref-agent-slurm-token.timer
+        - /etc/systemd/system/vref-agent-slurm-token.service
+        - /usr/local/sbin/vref-agent-slurm-token
+        - /etc/vantage/vref-agent/slurm.token
+      register: retired
+
+    - name: Check the retired Slurm token timer is gone
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ retired.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
     - name: Read every settings file
       ansible.builtin.slurp:
@@ -90,7 +124,6 @@
         - slurm-accounts-reconciler.service
         - vref-agent.timer
         - vref-agent.path
-        - vref-agent-slurm-token.timer
         - cluster-presence-agent.timer
       register: enabled
       changed_when: false

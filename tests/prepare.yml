@@ -26,13 +26,40 @@
         group: slurm
         mode: "0600"
 
-    - name: Install a scontrol that mints a fake token
+    - name: Install a stand-in scontrol
       ansible.builtin.copy:
         content: |
           #!/bin/sh
-          echo "SLURM_JWT=fake.token.value"
+          exit 0
         dest: /usr/bin/scontrol
         mode: "0755"
+
+    # What a release that minted a token for vref-agent left behind. The role
+    # has to remove all of it.
+    - name: Leave the retired Slurm token timer of an earlier release
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - dest: /usr/local/sbin/vref-agent-slurm-token
+          mode: "0750"
+          content: "#!/bin/sh\nexit 0\n"
+        - dest: /etc/systemd/system/vref-agent-slurm-token.service
+          mode: "0644"
+          content: "[Service]\nType=oneshot\nExecStart=/usr/local/sbin/vref-agent-slurm-token\n"
+        - dest: /etc/systemd/system/vref-agent-slurm-token.timer
+          mode: "0644"
+          content: "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n"
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Enable the retired Slurm token timer
+      ansible.builtin.systemd_service:
+        name: vref-agent-slurm-token.timer
+        enabled: true
+        state: started
+        daemon_reload: true
 
     - name: Copy the stub CDN
       ansible.builtin.copy:
