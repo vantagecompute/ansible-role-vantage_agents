@@ -1,0 +1,10 @@
+# Managed by Ansible (role vantage_agents). Changes are overwritten.
+[Unit]
+Description=Watch the Slurm token signing key for the Vantage agents
+
+[Path]
+PathChanged={{ vantage_agents_jwt_key_file }}
+Unit=vantage-agents-jwt-key-sync.service
+
+[Install]
+WantedBy=multi-user.target

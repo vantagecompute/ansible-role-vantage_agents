@@ -67,8 +67,9 @@ Optional:
 | `vantage_agents_reconciler_version` | the release track | Reconciler version. Pin it in production. |
 | `vantage_agents_vref_agent_version` | the release track | vref-agent version. Pin it in production. |
 | `vantage_agents_presence_agent_version` | the release track | Presence agent version. Pin it in production. |
-| `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd. |
-| `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. |
+| `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd. With vref-agent installed: `https`, or `http` on the host's loopback address. |
+| `vantage_agents_slurmrestd_tls_ca_file` | empty | Path on the host of a PEM bundle to verify an `https` slurmrestd with, for a cluster whose Slurm TLS chains to its own authority. |
+| `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. Both agents sign their Slurm tokens for it. Not `root`. |
 | `vantage_agents_vref_container_engine` | empty | `pyxis` or `apptainer`; leave empty when the cluster runs neither. |
 
 ## Example
@@ -99,7 +100,7 @@ The role records what it installed, one line per binary (name, requested version
 
 The checksum comes from the same CDN as the binary, so it catches a damaged download, not a compromised CDN. Tasks that handle secrets use `no_log`.
 
-vref-agent reads Slurm the way the reconciler does: the role gives it its own copy of the Slurm JWT signing key, and it signs its own short-lived tokens for the Slurm user, so nothing mints or refreshes a token for it. That needs a vref-agent release that reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`; the role checks the downloaded build and stops with a clear message on an older one. A host installed by an earlier release of this role has its `vref-agent-slurm-token` timer, script and token file removed. The slurmctld wake-up hook is not wired: that means editing `slurm.conf`, which belongs to whoever owns your Slurm configuration. The vref repository's agent runbook (`docusaurus/docs/runbooks/agent-systemd-setup.md`) explains how to wire it.
+vref-agent reads Slurm the way the reconciler does: the role gives it its own copy of the Slurm JWT signing key, and it signs its own short-lived tokens for the Slurm user, so nothing mints or refreshes a token for it. Slurm wants its key readable by its own user alone, so each agent signs with a copy, and a path unit (`vantage-agents-jwt-key-sync.path`) refreshes both copies whenever Slurm's key changes; it never creates a copy, so an agent that was not set up to sign is never handed the key. Signing needs a vref-agent release that reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`: before it changes anything, and whether or not the binary is being replaced, the role asks the build, and on an older one it fails with a clear message and leaves the host's settings, token and token timer as they were. A host installed by an earlier release of this role has its `vref-agent-slurm-token` timer, script and token file removed. The slurmctld wake-up hook is not wired: that means editing `slurm.conf`, which belongs to whoever owns your Slurm configuration. The vref repository's agent runbook (`docusaurus/docs/runbooks/agent-systemd-setup.md`) explains how to wire it.
 
 ## Leaving a component out
 

@@ -54,12 +54,31 @@
       loop_control:
         label: "{{ item.dest }}"
 
+    - name: Create the directory an earlier release kept its token in
+      ansible.builtin.file:
+        path: /etc/vantage/vref-agent
+        state: directory
+        mode: "0750"
+
+    - name: Leave the Slurm token an earlier release minted
+      ansible.builtin.copy:
+        content: "old.minted.token\n"
+        dest: /etc/vantage/vref-agent/slurm.token
+        mode: "0640"
+
     - name: Enable the retired Slurm token timer
       ansible.builtin.systemd_service:
         name: vref-agent-slurm-token.timer
         enabled: true
         state: started
         daemon_reload: true
+
+    # A stand-in for the bundle of a cluster whose Slurm TLS has its own authority.
+    - name: Create a CA bundle
+      ansible.builtin.copy:
+        content: "-----BEGIN CERTIFICATE-----\nnot a real certificate\n-----END CERTIFICATE-----\n"
+        dest: /etc/slurm/tls-ca.crt
+        mode: "0644"
 
     - name: Copy the stub CDN
       ansible.builtin.copy:

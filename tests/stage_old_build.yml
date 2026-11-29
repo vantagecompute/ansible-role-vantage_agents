@@ -1,0 +1,79 @@
+---
+# Put the host back the way an earlier release of the role left it, running a
+# vref-agent build that only reads a minted token. Test use only, after the role
+# has been applied once.
+#
+# The next run is pinned to that same build, so nothing is reinstalled: the role
+# has to refuse it and leave everything staged here as it is.
+- name: Stage a vref-agent that only reads a minted token
+  hosts: all
+  become: true
+  tasks:
+    - name: Download the token-only build
+      ansible.builtin.get_url:
+        url: http://127.0.0.1:8099/binaries/vref-agent/linux-amd64/0.1.4-tokenfile/vref-agent
+        dest: /usr/bin/vref-agent
+        headers:
+          Authorization: Bearer stub-token
+        mode: "0755"
+        force: true
+
+    - name: Point its settings at the token file
+      ansible.builtin.lineinfile:
+        path: /etc/vantage/vref-agent/env
+        regexp: "^{{ item }}="
+        state: absent
+      loop:
+        - VREF_AGENT_SLURM_TOKEN_KEY_FILE
+        - VREF_AGENT_SLURM_USER
+
+    - name: Name the token file in its settings
+      ansible.builtin.lineinfile:
+        path: /etc/vantage/vref-agent/env
+        line: 'VREF_AGENT_SLURM_TOKEN_FILE="/etc/vantage/vref-agent/slurm.token"'
+
+    - name: Leave the token it reads
+      ansible.builtin.copy:
+        content: "old.minted.token\n"
+        dest: /etc/vantage/vref-agent/slurm.token
+        owner: root
+        group: vref-agent
+        mode: "0640"
+
+    # An agent that reads a token was never given the signing key.
+    - name: Remove the key copy
+      ansible.builtin.file:
+        path: /etc/vantage/vref-agent/jwt_hs256.key
+        state: absent
+
+    - name: Leave the token script
+      ansible.builtin.copy:
+        content: "#!/bin/sh\nexit 0\n"
+        dest: /usr/local/sbin/vref-agent-slurm-token
+        mode: "0750"
+
+    - name: Leave the token units
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+      loop:
+        - name: vref-agent-slurm-token.service
+          content: "[Service]\nType=oneshot\nExecStart=/usr/local/sbin/vref-agent-slurm-token\n"
+        - name: vref-agent-slurm-token.timer
+          content: "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enable the token timer
+      ansible.builtin.systemd_service:
+        name: vref-agent-slurm-token.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Record the settings and the token as they are
+      ansible.builtin.shell: >-
+        sha256sum /etc/vantage/vref-agent/env /etc/vantage/vref-agent/slurm.token
+        > /root/vref-agent-before.sha256
+      changed_when: true

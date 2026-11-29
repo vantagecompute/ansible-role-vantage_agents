@@ -28,8 +28,9 @@ The role stops before changing anything when one of these is empty.
 | `vantage_agents_reconciler_version` | `latest` | The `slurm-accounts-reconciler` version. Pin it in production |
 | `vantage_agents_vref_agent_version` | `latest` | The `vref-agent` version, `0.1.5` or later. Pin it in production |
 | `vantage_agents_presence_agent_version` | `latest` | The `cluster-presence-agent` version. Pin it in production |
-| `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd |
-| `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. It must exist |
+| `vantage_agents_slurmrestd_url` | `http://127.0.0.1:6820` | The cluster's slurmrestd. With vref-agent installed it must be `https`, or `http` on the host's loopback address (`localhost`, `127.0.0.1`, `[::1]`): vref-agent signs a token on every call and refuses to send it in the clear to another host |
+| `vantage_agents_slurmrestd_tls_ca_file` | empty | Path on the host of a PEM bundle to verify an `https` slurmrestd with, on top of the system roots. Only for an `https` URL |
+| `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. It must exist. Both agents sign their Slurm tokens for it, and refuse `root` |
 | `vantage_agents_vref_container_engine` | empty | `pyxis` or `apptainer`. Leave it empty when the cluster runs neither |
 
 Keep the lifespan longer than the time between two refreshes, or the agent is left with an expired

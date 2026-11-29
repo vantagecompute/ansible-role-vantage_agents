@@ -1,0 +1,7 @@
+# Managed by Ansible (role vantage_agents). Changes are overwritten.
+[Unit]
+Description=Copy the Slurm token signing key to the Vantage agents that sign with it
+
+[Service]
+Type=oneshot
+ExecStart={{ vantage_agents_key_sync_script }}

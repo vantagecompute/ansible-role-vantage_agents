@@ -3,11 +3,56 @@
 # slurmrestd the way slurm-accounts-reconciler does: with tokens it signs
 # itself, using its own copy of the Slurm token signing key.
 
+# What vref-agent refuses at start. Checked here, before anything is installed,
+# because otherwise the play succeeds and the agent then fails on every timer
+# tick.
+- name: Check how vref-agent is told to reach Slurm
+  ansible.builtin.assert:
+    that:
+      - vantage_agents_slurm_user | length > 0
+      - vantage_agents_slurm_user != 'root'
+      - >-
+        vantage_agents_slurmrestd_url is match('^https://[^/\\s]+')
+        or vantage_agents_slurmrestd_url is match('^http://(localhost|127\\.[0-9]+\\.[0-9]+\\.[0-9]+|\\[::1\\])(:[0-9]+)?(/.*)?$')
+      - >-
+        vantage_agents_slurmrestd_tls_ca_file | length == 0
+        or vantage_agents_slurmrestd_url is match('^https://')
+    fail_msg: >-
+      vref-agent signs a Slurm token for vantage_agents_slurm_user on every call. That user
+      must not be root, and vantage_agents_slurmrestd_url ({{ vantage_agents_slurmrestd_url }})
+      must be https, or http on this host's loopback address (localhost, 127.0.0.1, [::1]), so
+      the token never crosses the network in the clear. vantage_agents_slurmrestd_tls_ca_file
+      names a private authority and is only for an https URL.
+    quiet: true
+
 - name: Fetch the vref-agent binary
   ansible.builtin.include_tasks: fetch_binary.yml
   vars:
     vantage_agents_binary_name: vref-agent
     vantage_agents_binary_version: "{{ vantage_agents_vref_agent_version }}"
+
+# Before anything on the node changes, and whether or not the binary is being
+# replaced: a run with an unchanged pin keeps the installed build, and if that
+# build cannot sign its own Slurm tokens, switching its settings to the key file
+# and removing the token it reads would stop it reporting jobs while the play
+# reports success. The verified download is the build in question either way.
+- name: Ask this vref-agent build which settings it reads
+  ansible.builtin.command: "{{ vantage_agents_binary_staged }} --help"
+  register: vantage_agents_vref_help
+  changed_when: false
+  failed_when: false
+
+- name: Check that this vref-agent build signs its own Slurm tokens
+  ansible.builtin.assert:
+    that: >-
+      'VREF_AGENT_SLURM_TOKEN_KEY_FILE' in (vantage_agents_vref_help.stdout | default('')
+      ~ vantage_agents_vref_help.stderr | default(''))
+    fail_msg: >-
+      The vref-agent build {{ vantage_agents_vref_agent_version }} that the artifact CDN
+      served does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE, so it cannot sign its own Slurm
+      tokens and this role no longer mints one for it. Nothing on the node was changed. Set
+      vantage_agents_vref_agent_version to a release that does.
+    quiet: true
 
 - name: Ask this vref-agent build whether it can install itself
   ansible.builtin.command: "{{ vantage_agents_binary_staged }} systemd-setup --help"
@@ -26,26 +71,6 @@
       served has no systemd-setup command, so it cannot be installed as a service. It is
       the older cloud-side agent. Set vantage_agents_vref_agent_version to a release that
       includes the on-cluster agent.
-    quiet: true
-  when: vantage_agents_binary_needs_install | bool
-
-- name: Ask this vref-agent build which settings it reads
-  ansible.builtin.command: "{{ vantage_agents_binary_staged }} --help"
-  register: vantage_agents_vref_help
-  changed_when: false
-  failed_when: false
-  when: vantage_agents_binary_needs_install | bool
-
-- name: Check that this vref-agent build signs its own Slurm tokens
-  ansible.builtin.assert:
-    that: >-
-      'VREF_AGENT_SLURM_TOKEN_KEY_FILE' in (vantage_agents_vref_help.stdout | default('')
-      ~ vantage_agents_vref_help.stderr | default(''))
-    fail_msg: >-
-      The vref-agent build {{ vantage_agents_vref_agent_version }} that the artifact CDN
-      served does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE, so it cannot sign its own Slurm
-      tokens and this role no longer mints one for it. Set vantage_agents_vref_agent_version
-      to a release that does.
     quiet: true
   when: vantage_agents_binary_needs_install | bool
 

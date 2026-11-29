@@ -1,0 +1,66 @@
+---
+# Check that a run the role refused left a token-only vref-agent as it was. Test
+# use only, after stage_old_build.yml and a failed run pinned to that build.
+- name: Verify a refused vref-agent upgrade changed nothing
+  hosts: all
+  become: true
+  tasks:
+    - name: Check the settings and the token are byte for byte what they were
+      ansible.builtin.command: sha256sum -c /root/vref-agent-before.sha256
+      changed_when: false
+
+    - name: Read the vref-agent settings
+      ansible.builtin.slurp:
+        src: /etc/vantage/vref-agent/env
+      register: vref_env
+      no_log: true
+
+    - name: Check the settings still name the token file and no key file
+      ansible.builtin.assert:
+        that:
+          - (vref_env.content | b64decode) is search('(?m)^VREF_AGENT_SLURM_TOKEN_FILE=')
+          - (vref_env.content | b64decode) is not search('KEY_FILE')
+      no_log: true
+
+    - name: Check the token timer is still enabled
+      ansible.builtin.command: systemctl is-enabled vref-agent-slurm-token.timer
+      changed_when: false
+
+    - name: Look at the token script
+      ansible.builtin.stat:
+        path: /usr/local/sbin/vref-agent-slurm-token
+      register: token_script
+
+    - name: Check the token script is still there
+      ansible.builtin.assert:
+        that: token_script.stat.exists
+
+    # The agent that was refused holds no signing key, and a key rotation must
+    # not hand it one: the sync refreshes copies, it never creates them.
+    - name: Rotate the Slurm token signing key
+      ansible.builtin.shell: |
+        set -eu
+        tmp=$(mktemp /etc/slurm/.jwt_hs256.key.XXXXXX)
+        head -c 32 /dev/urandom > "$tmp"
+        chown slurm:slurm "$tmp"
+        chmod 0600 "$tmp"
+        mv "$tmp" /etc/slurm/jwt_hs256.key
+      changed_when: true
+
+    - name: Wait for the reconciler's copy to follow
+      ansible.builtin.command: >-
+        cmp -s /etc/slurm/jwt_hs256.key /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key
+      register: key_synced
+      until: key_synced.rc == 0
+      retries: 10
+      delay: 1
+      changed_when: false
+
+    - name: Look for a key copy given to the token-only vref-agent
+      ansible.builtin.stat:
+        path: /etc/vantage/vref-agent/jwt_hs256.key
+      register: vref_key
+
+    - name: Check the rotation gave the token-only vref-agent no key
+      ansible.builtin.assert:
+        that: not vref_key.stat.exists

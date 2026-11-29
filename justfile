@@ -26,6 +26,19 @@ test inventory:
     ansible-playbook -i {{inventory}} tests/converge.yml | tee "${TMPDIR:-/tmp}/vantage-agents-second-run.log"
     grep -E 'changed=0 .*failed=0' "${TMPDIR:-/tmp}/vantage-agents-second-run.log"
     ansible-playbook -i {{inventory}} tests/verify.yml
+    # An https slurmrestd with a private authority: both agents are told where
+    # the bundle is, and each can read it as its service user.
+    ansible-playbook -i {{inventory}} tests/converge.yml -e vantage_agents_slurmrestd_url=https://127.0.0.1:6820 -e vantage_agents_slurmrestd_tls_ca_file=/etc/slurm/tls-ca.crt
+    ansible-playbook -i {{inventory}} tests/verify_tls_ca.yml
+    ansible-playbook -i {{inventory}} tests/converge.yml
+    # An upgrade that keeps a vref-agent build which only reads a minted token
+    # must be refused, by the role's own check and for that reason, and leave
+    # the host as it was. Any other failure is a failure of this test.
+    ansible-playbook -i {{inventory}} tests/stage_old_build.yml
+    ! ansible-playbook -i {{inventory}} tests/converge.yml -e vantage_agents_vref_agent_version=0.1.4-tokenfile > "${TMPDIR:-/tmp}/vantage-agents-old-build.log" 2>&1
+    grep -q 'The vref-agent build 0.1.4-tokenfile .* does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE' "${TMPDIR:-/tmp}/vantage-agents-old-build.log"
+    grep -q 'Nothing on the node was changed' "${TMPDIR:-/tmp}/vantage-agents-old-build.log"
+    ansible-playbook -i {{inventory}} tests/verify_old_build.yml
 
 # Install the documentation site's dependencies.
 docs-install:

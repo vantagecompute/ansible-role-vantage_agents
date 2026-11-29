@@ -79,13 +79,23 @@ Besides the common steps, the role:
   saying which version to set.
 - Runs `systemd-setup --slurm-user <slurm user>`, so the hook directory is writable by the group
   of the user slurmctld runs as.
-- Checks that the downloaded build reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`, and stops with a
-  message naming the version when it does not. An older build can only read a token something
-  else minted, and the role no longer mints one.
+- Checks that `vantage_agents_slurmrestd_url` is `https` or loopback `http` and that
+  `vantage_agents_slurm_user` is not `root`, which the agent would refuse at start.
+- Checks that the build reads `VREF_AGENT_SLURM_TOKEN_KEY_FILE`, before changing anything and
+  whether or not the binary is being replaced, and stops with a message naming the version when
+  it does not. An older build can only read a token something else minted, and the role no longer
+  mints one; a refused run leaves its settings, token and token timer as they were.
 - Copies the Slurm JWT signing key to `/etc/vantage/vref-agent/jwt_hs256.key`, readable by root
   and the `vref-agent` group (`0640`). The agent signs its own Slurm tokens with it, for the user
   in `vantage_agents_slurm_user`, exactly as the reconciler does. A token lives five minutes and
   the key is read on every call, so there is nothing to refresh.
+
+Both agents sign with a copy of the key, because Slurm wants its own readable by its user alone.
+The role installs `vantage-agents-jwt-key-sync.path`, which watches Slurm's key and runs a oneshot
+service that refreshes each copy, replacing it in one step with its mode and group kept. After a
+key rotation the agents' tokens are accepted again within minutes, without the role being run.
+The sync refreshes copies the role made and never creates one, so an agent that was not set up to
+sign is never handed the key.
 - Removes what earlier releases of the role installed to mint a token for the agent: the
   `vref-agent-slurm-token` timer, service and script, and `/etc/vantage/vref-agent/slurm.token`.
   The `vrefagent` user those releases created is left in place.
@@ -118,4 +128,6 @@ Vantage API at `vantage_agents_api_base_url`. The role writes its settings and e
 | `/etc/systemd/system/slurm-accounts-reconciler.service.d/10-vantage-agents.conf` | `0644` | The start-order drop-in |
 | `/etc/vantage/vref-agent/env` | `0600` | vref-agent settings, including the client secret |
 | `/etc/vantage/vref-agent/jwt_hs256.key` | `0640` | vref-agent's copy of the Slurm JWT signing key |
+| `/usr/local/sbin/vantage-agents-jwt-key-sync` | `0750` | Refreshes both agents' key copies from Slurm's key |
+| `/etc/systemd/system/vantage-agents-jwt-key-sync.service` and `.path` | `0644` | Run that script when Slurm's key changes |
 | `/etc/vantage/cluster-presence-agent/env` | `0600` | Presence agent settings, including the client secret |

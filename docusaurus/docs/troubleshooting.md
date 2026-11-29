@@ -50,7 +50,7 @@ sudo journalctl -u vref-agent -n 20 --no-pager
 |---|---|
 | A `404` from vref-api | `vantage_agents_vref_api_url` ends in `/vref`. Set it to the base URL, such as `https://apis.vantagecompute.ai`, and run the play again. |
 | A `401` or `403` | The client ID or secret is wrong, or the cluster is not known to vref-api. |
-| The key file cannot be read, or slurmrestd refuses the token | Check that `/etc/vantage/vref-agent/jwt_hs256.key` is `0640 root:vref-agent` and matches `/etc/slurm/jwt_hs256.key`, that Slurm is configured for JWT authentication, and that `vantage_agents_slurm_user` is the user slurmctld runs as. Run the play again to copy a rotated key. |
+| The key file cannot be read, or slurmrestd refuses the token | Check that `/etc/vantage/vref-agent/jwt_hs256.key` is `0640 root:vref-agent` and matches `/etc/slurm/jwt_hs256.key`, that Slurm is configured for JWT authentication, and that `vantage_agents_slurm_user` is the user slurmctld runs as. A rotated key is copied by `vantage-agents-jwt-key-sync.path`; check `systemctl status vantage-agents-jwt-key-sync.path`. |
 | The service never runs at all | It starts only once `/etc/vantage/vref-agent/env` exists. Run the play again without `--skip-tags vref_agent`. |
 
 Running `/usr/bin/vref-agent run` from a shell prints `missing required settings` for every
