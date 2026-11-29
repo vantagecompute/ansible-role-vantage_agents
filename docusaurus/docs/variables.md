@@ -33,8 +33,8 @@ The role stops before changing anything when one of these is empty.
 | `vantage_agents_slurm_user` | `slurm` | The user slurmctld runs as. It must exist. Both agents sign their Slurm tokens for it, and refuse `root` |
 | `vantage_agents_vref_container_engine` | empty | `pyxis` or `apptainer`. Leave it empty when the cluster runs neither |
 
-Keep the lifespan longer than the time between two refreshes, or the agent is left with an expired
-token.
+Nothing here sets a token lifespan or a refresh schedule any more: both agents sign their own
+short-lived Slurm tokens from their copy of the signing key, so there is no token to keep fresh.
 
 ## Fixed values
 

@@ -37,7 +37,7 @@ test inventory:
     ansible-playbook -i {{inventory}} tests/stage_old_build.yml
     ! ansible-playbook -i {{inventory}} tests/converge.yml -e vantage_agents_vref_agent_version=0.1.4-tokenfile > "${TMPDIR:-/tmp}/vantage-agents-old-build.log" 2>&1
     grep -q 'The vref-agent build 0.1.4-tokenfile .* does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE' "${TMPDIR:-/tmp}/vantage-agents-old-build.log"
-    grep -q 'Nothing on the node was changed' "${TMPDIR:-/tmp}/vantage-agents-old-build.log"
+    grep -q 'vref-agent was left as it was' "${TMPDIR:-/tmp}/vantage-agents-old-build.log"
     ansible-playbook -i {{inventory}} tests/verify_old_build.yml
 
 # Install the documentation site's dependencies.

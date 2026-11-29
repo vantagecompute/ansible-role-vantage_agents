@@ -92,7 +92,9 @@ Besides the common steps, the role:
 
 Both agents sign with a copy of the key, because Slurm wants its own readable by its user alone.
 The role installs `vantage-agents-jwt-key-sync.path`, which watches Slurm's key and runs a oneshot
-service that refreshes each copy, replacing it in one step with its mode and group kept. After a
+service that refreshes each copy, replacing it in one step with its mode and group kept. The same
+service runs once at every boot, after the watcher starts, for a key that was replaced while the
+host was down. After a
 key rotation the agents' tokens are accepted again within minutes, without the role being run.
 The sync refreshes copies the role made and never creates one, so an agent that was not set up to
 sign is never handed the key.

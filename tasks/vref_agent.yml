@@ -31,7 +31,8 @@
     vantage_agents_binary_name: vref-agent
     vantage_agents_binary_version: "{{ vantage_agents_vref_agent_version }}"
 
-# Before anything on the node changes, and whether or not the binary is being
+# Before anything of vref-agent's changes (the reconciler, installed before
+# it, is not this check's to protect), and whether or not the binary is being
 # replaced: a run with an unchanged pin keeps the installed build, and if that
 # build cannot sign its own Slurm tokens, switching its settings to the key file
 # and removing the token it reads would stop it reporting jobs while the play
@@ -50,7 +51,8 @@
     fail_msg: >-
       The vref-agent build {{ vantage_agents_vref_agent_version }} that the artifact CDN
       served does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE, so it cannot sign its own Slurm
-      tokens and this role no longer mints one for it. Nothing on the node was changed. Set
+      tokens and this role no longer mints one for it. vref-agent was left as it was: its
+      settings, token and token timer are untouched. Set
       vantage_agents_vref_agent_version to a release that does.
     quiet: true
 

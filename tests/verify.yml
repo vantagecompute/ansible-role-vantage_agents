@@ -139,6 +139,7 @@
         - vref-agent.path
         - cluster-presence-agent.timer
         - vantage-agents-jwt-key-sync.path
+        - vantage-agents-jwt-key-sync.service
       register: enabled
       changed_when: false
 

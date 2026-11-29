@@ -6,9 +6,10 @@
 # stale the day the site rotates the key: Slurm then rejects every token the
 # agent signs, until someone runs this role again.
 #
-# So a path unit watches Slurm's key and a oneshot service re-copies it. The
-# agents read their copy whenever they sign, so a rotation reaches them within
-# minutes and needs no restart.
+# So a path unit watches Slurm's key and a oneshot service re-copies it, and the
+# same service runs once at boot for a key replaced while nothing was watching.
+# The agents read their copy whenever they sign, so a rotation reaches them
+# within minutes and needs no restart.
 
 - name: Install the signing key sync script
   ansible.builtin.template:
@@ -38,3 +39,10 @@
     name: vantage-agents-jwt-key-sync.path
     enabled: true
     state: started
+
+# Enabled, not started: it is a oneshot the path unit and the boot start. The
+# copies are current now, because the tasks that made them just ran.
+- name: Sync the signing key copies once at every boot
+  ansible.builtin.systemd_service:
+    name: vantage-agents-jwt-key-sync.service
+    enabled: true

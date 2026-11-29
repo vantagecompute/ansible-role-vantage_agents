@@ -1,7 +1,17 @@
 # Managed by Ansible (role vantage_agents). Changes are overwritten.
 [Unit]
 Description=Copy the Slurm token signing key to the Vantage agents that sign with it
+# Once at boot as well as on every change the path unit sees. A path unit only
+# reports changes made while it is watching, so a key replaced while the host
+# was down, or before the watcher started, would otherwise never be copied.
+# After the watcher, so a change between this run and the watcher starting is
+# still caught by one of the two.
+After=vantage-agents-jwt-key-sync.path
+Wants=vantage-agents-jwt-key-sync.path
 
 [Service]
 Type=oneshot
 ExecStart={{ vantage_agents_key_sync_script }}
+
+[Install]
+WantedBy=multi-user.target
