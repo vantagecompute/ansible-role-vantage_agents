@@ -32,15 +32,11 @@ machine: the secret would be written to the terminal and to any log of the run.
 The message names the build and says it `has no systemd-setup command`. The artifact CDN served
 the older cloud-side agent. Set `vantage_agents_vref_agent_version` to `0.1.5` or later.
 
-## scontrol returned no token
+## vref-agent does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE
 
-The token script could not mint a Slurm token for `vrefagent`. Check that slurmctld is running and
-that Slurm is configured for JWT authentication:
-
-```bash
-systemctl status slurmctld
-sudo scontrol token username=vrefagent lifespan=60
-```
+The message names the build and says it `does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE`. That
+build can only read a Slurm token something else minted, and the role no longer mints one. Set
+`vantage_agents_vref_agent_version` to a release that signs its own tokens.
 
 ## vref-agent.service fails on every run
 
@@ -54,7 +50,7 @@ sudo journalctl -u vref-agent -n 20 --no-pager
 |---|---|
 | A `404` from vref-api | `vantage_agents_vref_api_url` ends in `/vref`. Set it to the base URL, such as `https://apis.vantagecompute.ai`, and run the play again. |
 | A `401` or `403` | The client ID or secret is wrong, or the cluster is not known to vref-api. |
-| The token file cannot be read, or slurmrestd refuses the token | Run `sudo systemctl start vref-agent-slurm-token.service` and read its log. |
+| The key file cannot be read, or slurmrestd refuses the token | Check that `/etc/vantage/vref-agent/jwt_hs256.key` is `0640 root:vref-agent` and matches `/etc/slurm/jwt_hs256.key`, that Slurm is configured for JWT authentication, and that `vantage_agents_slurm_user` is the user slurmctld runs as. A rotated key is copied by `vantage-agents-jwt-key-sync.path`; check `systemctl status vantage-agents-jwt-key-sync.path`. |
 | The service never runs at all | It starts only once `/etc/vantage/vref-agent/env` exists. Run the play again without `--skip-tags vref_agent`. |
 
 Running `/usr/bin/vref-agent run` from a shell prints `missing required settings` for every

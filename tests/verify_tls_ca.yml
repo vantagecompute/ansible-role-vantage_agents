@@ -1,0 +1,46 @@
+---
+# Check what a run with an https slurmrestd and a private CA bundle left on the
+# host. Test use only, after such a run.
+#
+# The stub agents read nothing, so this proves what the role is responsible for:
+# both agents are told where the bundle is, and each can read it as the user
+# its service runs as. That the agent then trusts it is vref's own test.
+- name: Verify the private CA settings
+  hosts: all
+  become: true
+  vars:
+    ca: /etc/slurm/tls-ca.crt
+  tasks:
+    - name: Read the settings of both agents
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /etc/vantage/vref-agent/env
+        - /etc/vantage/slurm-accounts-reconciler/env
+      register: env_files
+      no_log: true
+
+    - name: Check both agents are told where the bundle is
+      ansible.builtin.assert:
+        that:
+          - (env_files.results[0].content | b64decode) is search('(?m)^VREF_AGENT_SLURMRESTD_URL="https://127.0.0.1:6820"$')
+          - (env_files.results[0].content | b64decode) is search('(?m)^VREF_AGENT_SLURMRESTD_TLS_CA_FILE="' ~ ca ~ '"$')
+          - (env_files.results[1].content | b64decode) is search('(?m)^SLURM_ACCOUNTS_RECONCILER_SLURM_REST_TLS_CA_FILE="' ~ ca ~ '"$')
+      no_log: true
+
+    - name: Check every line is still a comment or KEY="value"
+      ansible.builtin.assert:
+        that: >-
+          (item.content | b64decode).splitlines()
+          | reject('match', '^(#.*|[A-Z][A-Z0-9_]*="([^"\\\\]|\\\\.)*")$') | list | length == 0
+      loop: "{{ env_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      no_log: true
+
+    - name: Check each service user can read the bundle
+      ansible.builtin.command: "runuser -u {{ item }} -- test -r {{ ca }}"
+      loop:
+        - vref-agent
+        - slurm-accounts-reconciler
+      changed_when: false

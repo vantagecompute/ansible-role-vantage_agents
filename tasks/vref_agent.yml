@@ -1,7 +1,29 @@
 ---
 # vref-agent: a timer-driven pass, installed by its own systemd-setup. It reads
-# slurmrestd with a Slurm token for its own user, which this role mints and
-# refreshes on a timer (the agent never mints one itself).
+# slurmrestd the way slurm-accounts-reconciler does: with tokens it signs
+# itself, using its own copy of the Slurm token signing key.
+
+# What vref-agent refuses at start. Checked here, before anything is installed,
+# because otherwise the play succeeds and the agent then fails on every timer
+# tick.
+- name: Check how vref-agent is told to reach Slurm
+  ansible.builtin.assert:
+    that:
+      - vantage_agents_slurm_user | length > 0
+      - vantage_agents_slurm_user != 'root'
+      - >-
+        vantage_agents_slurmrestd_url is match('^https://[^/\\s]+')
+        or vantage_agents_slurmrestd_url is match('^http://(localhost|127\\.[0-9]+\\.[0-9]+\\.[0-9]+|\\[::1\\])(:[0-9]+)?(/.*)?$')
+      - >-
+        vantage_agents_slurmrestd_tls_ca_file | length == 0
+        or vantage_agents_slurmrestd_url is match('^https://')
+    fail_msg: >-
+      vref-agent signs a Slurm token for vantage_agents_slurm_user on every call. That user
+      must not be root, and vantage_agents_slurmrestd_url ({{ vantage_agents_slurmrestd_url }})
+      must be https, or http on this host's loopback address (localhost, 127.0.0.1, [::1]), so
+      the token never crosses the network in the clear. vantage_agents_slurmrestd_tls_ca_file
+      names a private authority and is only for an https URL.
+    quiet: true
 
 - name: Fetch the vref-agent binary
   ansible.builtin.include_tasks: fetch_binary.yml
@@ -9,12 +31,30 @@
     vantage_agents_binary_name: vref-agent
     vantage_agents_binary_version: "{{ vantage_agents_vref_agent_version }}"
 
-- name: Create the Slurm identity vref-agent reads as
-  ansible.builtin.user:
-    name: "{{ vantage_agents_vref_slurm_identity }}"
-    system: true
-    shell: /usr/sbin/nologin
-    create_home: false
+# Before anything of vref-agent's changes (the reconciler, installed before
+# it, is not this check's to protect), and whether or not the binary is being
+# replaced: a run with an unchanged pin keeps the installed build, and if that
+# build cannot sign its own Slurm tokens, switching its settings to the key file
+# and removing the token it reads would stop it reporting jobs while the play
+# reports success. The verified download is the build in question either way.
+- name: Ask this vref-agent build which settings it reads
+  ansible.builtin.command: "{{ vantage_agents_binary_staged }} --help"
+  register: vantage_agents_vref_help
+  changed_when: false
+  failed_when: false
+
+- name: Check that this vref-agent build signs its own Slurm tokens
+  ansible.builtin.assert:
+    that: >-
+      'VREF_AGENT_SLURM_TOKEN_KEY_FILE' in (vantage_agents_vref_help.stdout | default('')
+      ~ vantage_agents_vref_help.stderr | default(''))
+    fail_msg: >-
+      The vref-agent build {{ vantage_agents_vref_agent_version }} that the artifact CDN
+      served does not read VREF_AGENT_SLURM_TOKEN_KEY_FILE, so it cannot sign its own Slurm
+      tokens and this role no longer mints one for it. vref-agent was left as it was: its
+      settings, token and token timer are untouched. Set
+      vantage_agents_vref_agent_version to a release that does.
+    quiet: true
 
 - name: Ask this vref-agent build whether it can install itself
   ansible.builtin.command: "{{ vantage_agents_binary_staged }} systemd-setup --help"
@@ -47,6 +87,17 @@
     vantage_agents_binary_name: vref-agent
     vantage_agents_binary_version: "{{ vantage_agents_vref_agent_version }}"
 
+# After systemd-setup, which creates the vref-agent group and its directory.
+- name: Give vref-agent its own copy of the Slurm token signing key
+  ansible.builtin.copy:
+    src: "{{ vantage_agents_jwt_key_file }}"
+    remote_src: true
+    dest: "{{ vantage_agents_vref_key_copy }}"
+    owner: root
+    group: vref-agent
+    mode: "0640"
+  no_log: true
+
 - name: Write the vref-agent settings
   ansible.builtin.template:
     src: vref-agent.env.j2
@@ -56,39 +107,31 @@
     mode: "0600"
   no_log: true
 
-- name: Install the Slurm token refresh script
-  ansible.builtin.template:
-    src: vref-agent-slurm-token.sh.j2
-    dest: "{{ vantage_agents_vref_token_script }}"
-    owner: root
-    group: root
-    mode: "0750"
+# Earlier releases of this role minted a Slurm token for a vrefagent user on a
+# timer. The agent signs its own now, so a host installed by one of them still
+# has the timer, its units, the script and the last token. The vrefagent user
+# is left alone: it may hold an accounting association the site gave it.
+- name: Look for the retired Slurm token timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/vref-agent-slurm-token.timer
+  register: vantage_agents_vref_retired_timer
 
-- name: Install the Slurm token refresh service and timer
-  ansible.builtin.template:
-    src: "{{ item }}.j2"
-    dest: "/etc/systemd/system/{{ item }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop:
-    - vref-agent-slurm-token.service
-    - vref-agent-slurm-token.timer
-  notify: Reload systemd
-
-- name: Flush handlers so the units exist before they are enabled
-  ansible.builtin.meta: flush_handlers
-
-- name: Mint the first Slurm token
-  ansible.builtin.command: "{{ vantage_agents_vref_token_script }}"
-  args:
-    creates: "{{ vantage_agents_vref_token_file }}"
-
-- name: Enable the Slurm token refresh timer
+- name: Stop the retired Slurm token timer
   ansible.builtin.systemd_service:
     name: vref-agent-slurm-token.timer
-    enabled: true
-    state: started
+    enabled: false
+    state: stopped
+  when: vantage_agents_vref_retired_timer.stat.exists
+
+- name: Remove what the retired Slurm token timer left
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ vantage_agents_vref_retired_files }}"
+  notify: Reload systemd
+
+- name: Flush handlers so systemd forgets the retired units
+  ansible.builtin.meta: flush_handlers
 
 - name: Enable the vref-agent timer and path unit
   ansible.builtin.systemd_service:

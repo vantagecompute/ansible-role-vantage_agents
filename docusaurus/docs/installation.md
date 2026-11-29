@@ -12,12 +12,13 @@ On the machine that runs Ansible (the control machine):
 On the node the role is applied to:
 
 - Ubuntu 26.04 on x86_64. Other platforms are not supported yet, and the role stops on them.
-- Slurm, already installed and running, with slurmrestd, `scontrol` at `/usr/bin/scontrol`, and
+- Slurm, already installed and running, with slurmrestd, `scontrol` at `/usr/bin/scontrol` (the role does not run it; with the signing key, it is how the role recognises a node that runs Slurm), and
   the JWT signing key at `/etc/slurm/jwt_hs256.key`.
 - The user slurmctld runs as (`slurm` unless you set `vantage_agents_slurm_user`).
 - Outbound HTTPS to the artifact CDN, the Keycloak realm, vref-api and the Vantage API.
-- A Slurm that lets the `vrefagent` user see every user's jobs: no `PrivateData=jobs` in
-  `slurm.conf`, and either none in `slurmdbd.conf` or `vrefagent` as an accounting operator.
+- A Slurm whose `slurm` user (`vantage_agents_slurm_user`, the user slurmctld runs as) sees every
+  user's jobs, which it does unless that variable names another user. vref-agent reads jobs as
+  that user.
 
 From Vantage:
 

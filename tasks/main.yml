@@ -21,6 +21,10 @@
   ansible.builtin.import_tasks: vref_agent.yml
   tags: [vref_agent]
 
+# After both agents that hold a copy, so the units are there whichever ran.
+- name: Keep the agents' signing key copies in step with Slurm's
+  ansible.builtin.import_tasks: key_sync.yml
+
 - name: Install the presence agent
   ansible.builtin.import_tasks: presence_agent.yml
   tags: [presence_agent]

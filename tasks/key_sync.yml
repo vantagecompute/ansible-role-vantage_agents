@@ -1,0 +1,48 @@
+---
+# Keep the agents' copies of the Slurm token signing key in step with Slurm's.
+#
+# slurmctld wants its key readable by its own user alone, so each agent that
+# signs its own tokens gets a copy its own group can read. A copy made once goes
+# stale the day the site rotates the key: Slurm then rejects every token the
+# agent signs, until someone runs this role again.
+#
+# So a path unit watches Slurm's key and a oneshot service re-copies it, and the
+# same service runs once at boot for a key replaced while nothing was watching.
+# The agents read their copy whenever they sign, so a rotation reaches them
+# within minutes and needs no restart.
+
+- name: Install the signing key sync script
+  ansible.builtin.template:
+    src: vantage-agents-jwt-key-sync.sh.j2
+    dest: "{{ vantage_agents_key_sync_script }}"
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the signing key sync service and path unit
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - vantage-agents-jwt-key-sync.service
+    - vantage-agents-jwt-key-sync.path
+  notify: Reload systemd
+
+- name: Flush handlers so the sync units exist before the path unit is enabled
+  ansible.builtin.meta: flush_handlers
+
+- name: Watch the Slurm token signing key
+  ansible.builtin.systemd_service:
+    name: vantage-agents-jwt-key-sync.path
+    enabled: true
+    state: started
+
+# Enabled, not started: it is a oneshot the path unit and the boot start. The
+# copies are current now, because the tasks that made them just ran.
+- name: Sync the signing key copies once at every boot
+  ansible.builtin.systemd_service:
+    name: vantage-agents-jwt-key-sync.service
+    enabled: true

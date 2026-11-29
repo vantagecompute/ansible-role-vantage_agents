@@ -38,12 +38,16 @@ vantage_agents_reconciler_version: "{{ vantage_agents_release_track }}"
 vantage_agents_vref_agent_version: "{{ vantage_agents_release_track }}"
 vantage_agents_presence_agent_version: "{{ vantage_agents_release_track }}"
 
-# Optional: how vref-agent reaches Slurm.
+# Optional: how the reconciler and vref-agent reach Slurm. Both sign their own
+# tokens for this user, which must be the user slurmctld runs as.
+# With vref-agent installed the URL must be https, or http on this host's
+# loopback address: vref-agent signs a token for the user below on every call
+# and refuses to send it in the clear to another host. The user is never root.
 vantage_agents_slurmrestd_url: "http://127.0.0.1:6820"
 vantage_agents_slurm_user: "slurm"
+# Path on the host of a PEM bundle to verify an https slurmrestd with, on top
+# of the system roots, for a cluster whose Slurm TLS chains to its own
+# authority. Empty when the URL is http or the certificate is publicly trusted.
+vantage_agents_slurmrestd_tls_ca_file: ""
 # "pyxis" or "apptainer"; empty when the cluster runs neither.
 vantage_agents_vref_container_engine: ""
-# The Slurm token for the vrefagent user lives this many seconds and is
-# re-minted on the schedule below (a systemd OnCalendar expression).
-vantage_agents_slurm_token_lifespan: 604800
-vantage_agents_slurm_token_refresh: "daily"

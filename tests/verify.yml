@@ -12,7 +12,7 @@
         - {path: /etc/vantage/vref-agent/env, mode: "0600", owner: root}
         - {path: /etc/vantage/cluster-presence-agent/env, mode: "0600", owner: root}
         - {path: /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key, mode: "0640", owner: root}
-        - {path: /etc/vantage/vref-agent/slurm.token, mode: "0640", owner: root}
+        - {path: /etc/vantage/vref-agent/jwt_hs256.key, mode: "0640", owner: root}
       register: files
       loop_control:
         label: "{{ item.path }}"
@@ -41,6 +41,40 @@
         expected_line: 'VREF_AGENT_CLIENT_SECRET="a \"quoted\" \\ secret"'
       no_log: true
 
+    - name: Check vref-agent signs its own Slurm tokens and is handed none
+      ansible.builtin.assert:
+        that:
+          - (vref_env.content | b64decode) is search('(?m)^VREF_AGENT_SLURM_TOKEN_KEY_FILE="/etc/vantage/vref-agent/jwt_hs256.key"$')
+          - (vref_env.content | b64decode) is search('(?m)^VREF_AGENT_SLURM_USER="slurm"$')
+          - (vref_env.content | b64decode) is not search('VREF_AGENT_SLURM_TOKEN_FILE')
+      no_log: true
+
+    - name: Look at the key copy's group
+      ansible.builtin.stat:
+        path: /etc/vantage/vref-agent/jwt_hs256.key
+      register: vref_key
+
+    - name: Check only vref-agent's group reads the key copy
+      ansible.builtin.assert:
+        that: vref_key.stat.gr_name == 'vref-agent'
+
+    - name: Look for what the retired Slurm token timer left
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/systemd/system/vref-agent-slurm-token.timer
+        - /etc/systemd/system/vref-agent-slurm-token.service
+        - /usr/local/sbin/vref-agent-slurm-token
+        - /etc/vantage/vref-agent/slurm.token
+      register: retired
+
+    - name: Check the retired Slurm token timer is gone
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ retired.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Read every settings file
       ansible.builtin.slurp:
         src: "{{ item }}"
@@ -51,11 +85,24 @@
       register: env_files
       no_log: true
 
+    # converge sets neither the slurmrestd URL nor a CA file, so both agents get
+    # the role's defaults: slurmrestd on loopback, and no CA bundle.
+    - name: Check both agents follow the role's slurmrestd defaults
+      ansible.builtin.assert:
+        that:
+          - (env_files.results[0].content | b64decode) is search('(?m)^SLURM_ACCOUNTS_RECONCILER_SLURM_REST_URL="http://127.0.0.1:6820"$')
+          - (env_files.results[1].content | b64decode) is search('(?m)^VREF_AGENT_SLURMRESTD_URL="http://127.0.0.1:6820"$')
+          - (env_files.results[0].content | b64decode) is not search('TLS_CA_FILE')
+          - (env_files.results[1].content | b64decode) is not search('TLS_CA_FILE')
+      no_log: true
+
+    # One assignment a line: a value is quoted text in which every quote and
+    # backslash is escaped, so two settings joined on a line do not pass as one.
     - name: Check every line of each settings file is a comment or KEY="value"
       ansible.builtin.assert:
         that: >-
           (item.content | b64decode).splitlines()
-          | reject('match', '^(#.*|[A-Z][A-Z0-9_]*=".*")$') | list | length == 0
+          | reject('match', '^(#.*|[A-Z][A-Z0-9_]*="([^"\\\\]|\\\\.)*")$') | list | length == 0
         fail_msg: "A line in {{ item.item }} is neither a comment nor KEY=\"value\"."
       loop: "{{ env_files.results }}"
       loop_control:
@@ -90,8 +137,9 @@
         - slurm-accounts-reconciler.service
         - vref-agent.timer
         - vref-agent.path
-        - vref-agent-slurm-token.timer
         - cluster-presence-agent.timer
+        - vantage-agents-jwt-key-sync.path
+        - vantage-agents-jwt-key-sync.service
       register: enabled
       changed_when: false
 
@@ -106,3 +154,46 @@
       register: path_unit
       changed_when: false
       failed_when: path_unit.stdout == 'enabled'
+
+    # Rotate Slurm's key the way a site does, by replacing the file, and expect
+    # both agents' copies to follow without the role being run again.
+    - name: Rotate the Slurm token signing key
+      ansible.builtin.shell: |
+        set -eu
+        tmp=$(mktemp /etc/slurm/.jwt_hs256.key.XXXXXX)
+        head -c 32 /dev/urandom > "$tmp"
+        chown slurm:slurm "$tmp"
+        chmod 0600 "$tmp"
+        mv "$tmp" /etc/slurm/jwt_hs256.key
+      changed_when: true
+
+    - name: Wait for both agents' copies to follow
+      ansible.builtin.command: cmp -s /etc/slurm/jwt_hs256.key {{ item }}
+      loop:
+        - /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key
+        - /etc/vantage/vref-agent/jwt_hs256.key
+      register: key_synced
+      until: key_synced.rc == 0
+      retries: 10
+      delay: 1
+      changed_when: false
+
+    - name: Look at the rotated copies
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop:
+        - {path: /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key, group: slurm-accounts-reconciler}
+        - {path: /etc/vantage/vref-agent/jwt_hs256.key, group: vref-agent}
+      register: rotated_copies
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Check the rotated copies kept their mode and group
+      ansible.builtin.assert:
+        that:
+          - item.stat.mode == "0640"
+          - item.stat.pw_name == "root"
+          - item.stat.gr_name == item.item.group
+      loop: "{{ rotated_copies.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"

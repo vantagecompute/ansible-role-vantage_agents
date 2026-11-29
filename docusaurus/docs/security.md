@@ -9,8 +9,7 @@ description: Which secrets the vantage_agents role handles, where it leaves them
 |---|---|---|
 | The cluster's client secret | `vantage_agents_client_secret` | `/etc/vantage/vref-agent/env` and `/etc/vantage/cluster-presence-agent/env` |
 | The LDAP bind password | `vantage_agents_ldap_bind_password` | `/etc/vantage/slurm-accounts-reconciler/env` |
-| The Slurm JWT signing key | Already on the node at `/etc/slurm/jwt_hs256.key` | A copy at `/etc/vantage/slurm-accounts-reconciler/jwt_hs256.key` |
-| The `vrefagent` Slurm token | Minted on the node | `/etc/vantage/vref-agent/slurm.token` |
+| The Slurm JWT signing key | Already on the node at `/etc/slurm/jwt_hs256.key` | A copy at `/etc/vantage/slurm-accounts-reconciler/jwt_hs256.key` and one at `/etc/vantage/vref-agent/jwt_hs256.key` |
 
 ## File permissions
 
@@ -18,10 +17,7 @@ description: Which secrets the vantage_agents role handles, where it leaves them
 |---|---|---|
 | Each `env` file | `root:root`, `0600` | systemd reads it as root before it starts the service as its own user |
 | The reconciler's key copy | `root:slurm-accounts-reconciler`, `0640` | The reconciler |
-| `slurm.token` | `root:vref-agent`, `0640` | vref-agent |
-
-The token file is written to a temporary file with a restrictive mask and then renamed, so it is
-never briefly readable by others or half written.
+| vref-agent's key copy | `root:vref-agent`, `0640` | vref-agent |
 
 ## Keeping secrets out of Ansible's output
 
@@ -43,16 +39,16 @@ CDN, which could serve a matching binary and checksum.
 | Agent | Calls out to | Access on the node |
 |---|---|---|
 | `slurm-accounts-reconciler` | The LDAP directory | slurmrestd, with tokens it signs itself using its copy of the JWT key |
-| `vref-agent` | vref-api and Keycloak | slurmrestd, as `vrefagent`. It holds no database credential |
+| `vref-agent` | vref-api and Keycloak | slurmrestd, with tokens it signs itself using its copy of the JWT key. It holds no database credential |
 | `cluster-presence-agent` | The Vantage API and Keycloak | None |
 
 None of the agents listens for inbound connections.
 
-The reconciler's copy of the JWT signing key lets it mint a Slurm token for any user. Treat the
-`slurm-accounts-reconciler` group as you treat access to the key itself.
+A copy of the JWT signing key lets its holder mint a Slurm token for any user. Treat the
+`slurm-accounts-reconciler` and `vref-agent` groups as you treat access to the key itself.
 
-`vrefagent` needs to see every user's jobs. On a cluster that sets `PrivateData=jobs` in
-`slurmdbd.conf`, that means making `vrefagent` an accounting operator.
+Both agents sign tokens for the user in `vantage_agents_slurm_user`, which is the user slurmctld
+runs as, so both see every user's jobs whatever `PrivateData` is set to. vref-agent only reads.
 
 ## Reporting a vulnerability
 
