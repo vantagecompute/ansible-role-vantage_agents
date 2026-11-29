@@ -32,6 +32,8 @@
       changed_when: true
 
     # The premise of the test: with the watcher stopped, the copies are stale.
+    # cmp exits 1 only when both files exist and differ; 2 is a missing or
+    # unreadable file, which would say nothing about a stale copy.
     - name: Check both copies are now stale
       ansible.builtin.command: cmp -s /etc/slurm/jwt_hs256.key {{ item.path }}
       loop: "{{ copies }}"
@@ -39,7 +41,7 @@
         label: "{{ item.path }}"
       register: stale
       changed_when: false
-      failed_when: stale.rc == 0
+      failed_when: stale.rc != 1
 
     - name: Reboot the host
       ansible.builtin.reboot:
