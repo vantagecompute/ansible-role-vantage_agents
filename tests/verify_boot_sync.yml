@@ -1,0 +1,72 @@
+---
+# Rotate Slurm's signing key while nothing is watching, reboot, and check the
+# boot refreshed both agents' copies. Test use only, after the role has run.
+#
+# The path unit only reports changes made while it is watching, so this is the
+# case the boot-time sync exists for: a key replaced while the host was down,
+# or before the watcher started.
+- name: Verify a boot refreshes key copies the watcher missed
+  hosts: all
+  become: true
+  vars:
+    copies:
+      - {path: /etc/vantage/slurm-accounts-reconciler/jwt_hs256.key, group: slurm-accounts-reconciler}
+      - {path: /etc/vantage/vref-agent/jwt_hs256.key, group: vref-agent}
+  tasks:
+    - name: Stop the watcher
+      ansible.builtin.systemd_service:
+        name: vantage-agents-jwt-key-sync.path
+        state: stopped
+
+    - name: Rotate the Slurm token signing key unseen
+      ansible.builtin.shell: |
+        set -eu
+        tmp=$(mktemp /etc/slurm/.jwt_hs256.key.XXXXXX)
+        head -c 32 /dev/urandom > "$tmp"
+        chown slurm:slurm "$tmp"
+        chmod 0600 "$tmp"
+        mv "$tmp" /etc/slurm/jwt_hs256.key
+        sleep 3
+        sha256sum /etc/slurm/jwt_hs256.key | cut -d' ' -f1
+      register: rotated
+      changed_when: true
+
+    # The premise of the test: with the watcher stopped, the copies are stale.
+    - name: Check both copies are now stale
+      ansible.builtin.command: cmp -s /etc/slurm/jwt_hs256.key {{ item.path }}
+      loop: "{{ copies }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: stale
+      changed_when: false
+      failed_when: stale.rc == 0
+
+    - name: Reboot the host
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+
+    - name: Wait for the boot sync to refresh both copies
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        checksum_algorithm: sha256
+      loop: "{{ copies }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: refreshed
+      until: refreshed.stat.checksum == (rotated.stdout_lines | last)
+      retries: 20
+      delay: 1
+
+    - name: Check the refreshed copies kept their mode and group
+      ansible.builtin.assert:
+        that:
+          - item.stat.mode == "0640"
+          - item.stat.pw_name == "root"
+          - item.stat.gr_name == item.item.group
+      loop: "{{ refreshed.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+    - name: Check the watcher is running again
+      ansible.builtin.command: systemctl is-active vantage-agents-jwt-key-sync.path
+      changed_when: false

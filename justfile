@@ -26,6 +26,8 @@ test inventory:
     ansible-playbook -i {{inventory}} tests/converge.yml | tee "${TMPDIR:-/tmp}/vantage-agents-second-run.log"
     grep -E 'changed=0 .*failed=0' "${TMPDIR:-/tmp}/vantage-agents-second-run.log"
     ansible-playbook -i {{inventory}} tests/verify.yml
+    # A key rotated while nothing is watching is picked up at the next boot.
+    ansible-playbook -i {{inventory}} tests/verify_boot_sync.yml
     # An https slurmrestd with a private authority: both agents are told where
     # the bundle is, and each can read it as its service user.
     ansible-playbook -i {{inventory}} tests/converge.yml -e vantage_agents_slurmrestd_url=https://127.0.0.1:6820 -e vantage_agents_slurmrestd_tls_ca_file=/etc/slurm/tls-ca.crt
