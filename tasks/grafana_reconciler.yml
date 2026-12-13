@@ -1,0 +1,51 @@
+---
+# Also usable as a tasks_from entry point on a monitoring host without Slurm.
+- name: Check the requested Grafana writer mode
+  ansible.builtin.assert:
+    that: vantage_agents_grafana_reconciler_mode in ['off', 'plan', 'apply']
+
+- name: Check for an existing Grafana reconciler unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/vantage-grafana-reconciler.service
+  register: vantage_agents_grafana_unit
+
+- name: Check for a role-managed configuration
+  ansible.builtin.stat:
+    path: "{{ vantage_agents_grafana_dir }}/config.yaml"
+  register: vantage_agents_grafana_config
+
+- name: Check ownership of an existing unit before changing it
+  ansible.builtin.command:
+    argv: [grep, -Fxq, "# Managed by vantage_agents", /etc/systemd/system/vantage-grafana-reconciler.service]
+  changed_when: false
+  when: vantage_agents_grafana_unit.stat.exists
+
+- name: Verify ownership of configuration left by an interrupted install
+  ansible.builtin.command:
+    argv: [grep, -Fxq, "# Managed by vantage_agents", "{{ vantage_agents_grafana_dir }}/config.yaml"]
+  changed_when: false
+  when:
+    - vantage_agents_grafana_config.stat.exists
+    - not vantage_agents_grafana_unit.stat.exists
+
+- name: Stop the LDAP writer before returning to plan or off
+  ansible.builtin.systemd_service:
+    name: vantage-grafana-reconciler.service
+    enabled: false
+    state: stopped
+  when:
+    - vantage_agents_grafana_unit.stat.exists
+    - vantage_agents_grafana_reconciler_mode != 'apply'
+
+- name: Remove private credential copies when disabled
+  ansible.builtin.file:
+    path: "{{ vantage_agents_grafana_dir }}/{{ item }}"
+    state: absent
+  loop: [password, token]
+  when:
+    - vantage_agents_grafana_reconciler_mode == 'off'
+    - vantage_agents_grafana_config.stat.exists
+
+- name: Prepare the monitoring host
+  ansible.builtin.include_tasks: grafana_install.yml
+  when: vantage_agents_grafana_reconciler_mode != 'off'

@@ -117,3 +117,42 @@ Releases from 0.1.5 include the on-cluster agent and its `systemd-setup` command
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
+
+## Optional LDAP Grafana reconciler
+
+On a dedicated monitoring host, use the role entry point below. It skips the
+Slurm prerequisites and installs just the reconciler. On a Slurm node the
+normal role also runs these tasks when the mode is set. Leaving the mode
+empty preserves existing installations.
+
+```yaml
+- hosts: monitoring
+  become: true
+  tasks:
+    - name: Review Grafana reconciliation
+      ansible.builtin.include_role:
+        name: vantagecompute.vantage_agents
+        tasks_from: grafana_reconciler
+      vars:
+        vantage_agents_grafana_reconciler_mode: plan
+        vantage_agents_grafana_url: https://grafana.example.org
+        vantage_agents_grafana_token_file: /root/grafana-admin-token
+        vantage_agents_grafana_dashboard_dir: /srv/vantage-grafana-reconciler/dashboards
+```
+
+Supply the usual client ID, client secret, OIDC base URL and LDAP variables
+through inventory or Vault. The role uses the organization's SSSD binder
+and requires LDAPS. Provide an existing Grafana organization Admin service
+account token file on the remote host and an inventory readable by the
+dynamic service user. Place [inventory.yaml and its dashboard JSON files](https://github.com/vantagecompute/vantage-grafana-reconciler/tree/main/examples/dashboards)
+in the configured directory. Review the complete catalog. Go may delete
+managed dashboards omitted from it.
+
+`plan` stops any role-managed Go writer and prints a read-only comparison.
+Disable other writers before setting `apply`. Only one host should reconcile
+an organization. Reapply the role to pick up rotated credentials. Set
+`vantage_agents_grafana_reconciler_prune: true` only after verifying child
+cluster visibility, teams and memberships. The pinned binary defaults to
+0.1.1 and can be changed with `vantage_agents_grafana_reconciler_version`.
+Use mode `"off"` to stop and disable the unit and remove its credential copies
+before restoring the previous writer.

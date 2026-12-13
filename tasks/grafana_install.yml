@@ -1,0 +1,134 @@
+---
+- name: Check Grafana and directory inputs
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - vantage_agents_client_id | length > 0
+      - vantage_agents_client_secret | length > 0
+      - vantage_agents_oidc_base_url | length > 0
+      - vantage_agents_ldap_url is match('^ldaps://')
+      - vantage_agents_ldap_organization_id | length > 0
+      - vantage_agents_ldap_bind_password | length > 0
+      - vantage_agents_grafana_url is match('^https?://')
+      - vantage_agents_grafana_token_file is abs
+      - vantage_agents_grafana_token_file != vantage_agents_grafana_dir ~ "/token"
+      - vantage_agents_grafana_dashboard_dir is abs
+      - vantage_agents_grafana_reconciler_version is match('^(latest|[0-9]+[.][0-9]+([.][0-9]+)?)$')
+    quiet: true
+  no_log: true
+
+- name: Check for the Python writer before cutover
+  ansible.builtin.command:
+    argv: [systemctl, show, --property=ActiveState, --property=UnitFileState, --value, "{{ item }}"]
+  loop: [vantage-grafana-teams.timer, vantage-grafana-teams.service]
+  register: vantage_agents_grafana_writer
+  changed_when: false
+  failed_when: >-
+    vantage_agents_grafana_writer.rc != 0 or
+    vantage_agents_grafana_writer.stdout_lines | intersect(['active', 'activating', 'enabled', 'enabled-runtime']) | length > 0
+  when: vantage_agents_grafana_reconciler_mode == 'apply'
+
+- name: Authenticate on a standalone monitoring machine
+  ansible.builtin.include_tasks: token.yml
+  when: vantage_agents_token is not defined
+
+- name: Fetch the Grafana reconciler
+  ansible.builtin.include_tasks: fetch_binary.yml
+  vars:
+    vantage_agents_binary_name: vantage-grafana-reconciler
+    vantage_agents_binary_version: "{{ vantage_agents_grafana_reconciler_version }}"
+
+- name: Create the Grafana reconciler directory
+  ansible.builtin.file:
+    path: "{{ vantage_agents_grafana_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the Grafana reconciler configuration
+  ansible.builtin.template:
+    src: grafana-reconciler.yaml.j2
+    dest: "{{ vantage_agents_grafana_dir }}/config.yaml"
+    mode: "0644"
+    owner: root
+    group: root
+    validate: "{{ vantage_agents_binary_staged }} validate --config %s"
+  vars:
+    vantage_agents_grafana_org_dn: "ou={{ vantage_agents_ldap_organization_id }},ou=organizations,{{ vantage_agents_ldap_base_dn }}"
+  register: vantage_agents_grafana_settings
+
+- name: Validate the current inventory even when configuration is unchanged
+  ansible.builtin.command:
+    argv: ["{{ vantage_agents_binary_staged }}", validate, --config, "{{ vantage_agents_grafana_dir }}/config.yaml"]
+  changed_when: false
+
+- name: Store the private LDAP credential
+  ansible.builtin.copy:
+    content: "{{ vantage_agents_ldap_bind_password }}"
+    dest: "{{ vantage_agents_grafana_dir }}/password"
+    mode: "0600"
+    owner: root
+    group: root
+  register: vantage_agents_grafana_password
+  no_log: true
+
+- name: Copy the Grafana service token locally
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ vantage_agents_grafana_token_file }}"
+    dest: "{{ vantage_agents_grafana_dir }}/token"
+    mode: "0600"
+    owner: root
+    group: root
+  register: vantage_agents_grafana_credential
+  no_log: true
+
+- name: Install the verified Grafana reconciler
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ vantage_agents_binary_staged }}"
+    dest: /usr/bin/vantage-grafana-reconciler
+    owner: root
+    group: root
+    mode: "0755"
+  register: vantage_agents_grafana_binary
+
+- name: Record the Grafana reconciler version
+  ansible.builtin.include_tasks: record_lock.yml
+  vars:
+    vantage_agents_binary_name: vantage-grafana-reconciler
+    vantage_agents_binary_version: "{{ vantage_agents_grafana_reconciler_version }}"
+
+- name: Install the Grafana reconciler unit
+  ansible.builtin.template:
+    src: vantage-grafana-reconciler.service.j2
+    dest: /etc/systemd/system/vantage-grafana-reconciler.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: vantage_agents_grafana_service
+
+- name: Check proposed LDAP and Grafana operations
+  ansible.builtin.command:
+    argv: [/usr/bin/vantage-grafana-reconciler, plan, --config, config.yaml]
+    chdir: "{{ vantage_agents_grafana_dir }}"
+  register: vantage_agents_grafana_plan
+  changed_when: false
+  when: vantage_agents_grafana_reconciler_mode == 'plan'
+
+- name: Show the read-only plan
+  ansible.builtin.debug:
+    msg: "{{ vantage_agents_grafana_plan.stdout_lines }}"
+  when: vantage_agents_grafana_reconciler_mode == 'plan'
+
+- name: Enable reconciliation and reload changed inputs
+  ansible.builtin.systemd_service:
+    name: vantage-grafana-reconciler.service
+    enabled: true
+    daemon_reload: true
+    state: >-
+      {{ 'restarted' if (vantage_agents_grafana_service.changed or vantage_agents_grafana_binary.changed or
+      vantage_agents_grafana_credential.changed or vantage_agents_grafana_password.changed or
+      vantage_agents_grafana_settings.changed) else 'started' }}
+  when: vantage_agents_grafana_reconciler_mode == 'apply'

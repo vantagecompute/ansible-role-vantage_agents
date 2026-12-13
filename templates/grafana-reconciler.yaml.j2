@@ -1,0 +1,20 @@
+# Managed by vantage_agents
+apiVersion: vantage.io/v1alpha1
+kind: GrafanaReconcilerConfig
+grafana:
+  target: on-prem
+  url: {{ vantage_agents_grafana_url | to_json }}
+  tokenFile: token
+ldap:
+  url: {{ vantage_agents_ldap_url | to_json }}
+  organizationDN: {{ vantage_agents_grafana_org_dn | to_json }}
+  bindDN: {{ ('cn=sssd-binder,ou=ServiceAccounts,' ~ vantage_agents_grafana_org_dn) | to_json }}
+  passwordFile: password
+  clusterIDs: [{{ vantage_agents_client_id | to_json }}]
+dashboards:
+  sources:
+    - type: filesystem
+      directory: {{ vantage_agents_grafana_dashboard_dir | to_json }}
+sync:
+  pruneMembers: {{ vantage_agents_grafana_reconciler_prune | bool | lower }}
+  pruneRemovedTeams: {{ vantage_agents_grafana_reconciler_prune | bool | lower }}

@@ -29,3 +29,4 @@ vantage_agents_vref_retired_files:
 vantage_agents_ldap_base_dn: "dc=vantagecompute,dc=ai"
 vantage_agents_presence_dir: "/etc/vantage/cluster-presence-agent"
 vantage_agents_presence_interval_seconds: 60
+vantage_agents_grafana_dir: /etc/vantage-grafana-reconciler

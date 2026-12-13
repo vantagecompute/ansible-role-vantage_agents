@@ -1,0 +1,21 @@
+# Managed by vantage_agents
+[Unit]
+Description=Vantage LDAP team and dashboard reconciliation
+After=grafana-server.service network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=token:{{ vantage_agents_grafana_dir }}/token
+LoadCredential=password:{{ vantage_agents_grafana_dir }}/password
+WorkingDirectory=%d
+ExecStart=/usr/bin/vantage-grafana-reconciler run --config {{ vantage_agents_grafana_dir }}/config.yaml
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

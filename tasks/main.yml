@@ -25,6 +25,10 @@
 - name: Keep the agents' signing key copies in step with Slurm's
   ansible.builtin.import_tasks: key_sync.yml
 
+- name: Configure the optional Grafana reconciler
+  ansible.builtin.include_tasks: grafana_reconciler.yml
+  when: vantage_agents_grafana_reconciler_mode != ""
+
 - name: Install the presence agent
   ansible.builtin.import_tasks: presence_agent.yml
   tags: [presence_agent]
