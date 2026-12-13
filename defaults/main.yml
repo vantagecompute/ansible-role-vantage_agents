@@ -51,3 +51,13 @@ vantage_agents_slurm_user: "slurm"
 vantage_agents_slurmrestd_tls_ca_file: ""
 # "pyxis" or "apptainer"; empty when the cluster runs neither.
 vantage_agents_vref_container_engine: ""
+
+# Optional on a monitoring host with an existing Grafana and filesystem inventory.
+# Empty leaves the host alone. plan runs read-only, apply starts the service,
+# and off stops an installation managed by this role.
+vantage_agents_grafana_reconciler_mode: ""
+vantage_agents_grafana_reconciler_version: "0.1.1"
+vantage_agents_grafana_reconciler_prune: false
+vantage_agents_grafana_url: "http://127.0.0.1:3000"
+vantage_agents_grafana_token_file: ""
+vantage_agents_grafana_dashboard_dir: /srv/vantage-grafana-reconciler/dashboards

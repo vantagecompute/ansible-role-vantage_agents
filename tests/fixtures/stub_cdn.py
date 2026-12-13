@@ -26,6 +26,14 @@ TOKEN = "stub-token"
 STUB = """#!/bin/sh
 # stub {name}, build {build}
 name={name}
+if [ "$name" = vantage-grafana-reconciler ]; then
+  case "${{1:-}}" in
+    validate) test -s "$3"; exit $? ;;
+    plan) test -s token && test -s password && echo dry_run=true; exit $? ;;
+    run) test -s token && test -s password || exit 2; exec sleep 3600 ;;
+    *) exit 1 ;;
+  esac
+fi
 case "${{1:-}}" in
 --help)
   echo "Usage: $name [run]"
